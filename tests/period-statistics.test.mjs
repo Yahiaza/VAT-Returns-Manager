@@ -8,6 +8,26 @@ globalThis.window={vatAPI:{openAttachment:id=>{openedAttachmentId=id;return Prom
 
 const vite=await createServer({server:{middlewareMode:true},appType:'custom'});
 try{
+  const {createPeriodSave}=await vite.ssrLoadModule('/src/services/periodSave.js');
+  const updates=[];
+  const lock=async payload=>{updates.push(payload);return 'locked'};
+  const paid=createPeriodSave({id:11,status:'paid',is_locked:0},lock);
+  let complete;
+  paid.track('entry',new Promise(resolve=>{complete=resolve}));
+  const saved=paid.finish();
+  await Promise.resolve();
+  assert.equal(updates.length,0);
+  complete();
+  assert.equal(await saved,'locked');
+  await createPeriodSave({id:12,status:'draft'},lock).finish();
+  await createPeriodSave({id:13,status:'paid',is_locked:1},lock).finish();
+  const failed=createPeriodSave({id:14,status:'paid'},lock);
+  failed.track('adjustment',Promise.reject(new Error('write failed')));
+  await assert.rejects(failed.finish(),/write failed/);
+  assert.deepEqual(updates,[{id:11,isLocked:true}]);
+  failed.track('adjustment',Promise.resolve());
+  await failed.finish();
+  assert.deepEqual(updates[1],{id:14,isLocked:true});
   const {buildPeriodsStatisticsReport,buildBranchReport,buildAccountsDirectoryReport,buildAnnualStatementReport,buildVatReturnReport}=await vite.ssrLoadModule('/src/services/reportService.js');
   const {default:Accounts}=await vite.ssrLoadModule('/src/pages/Accounts/Accounts.jsx');
   const {default:AnnualStatement}=await vite.ssrLoadModule('/src/pages/AnnualStatement/AnnualStatement.jsx');
